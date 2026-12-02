@@ -6,6 +6,7 @@ Invariants:
 - Produces valid, sanitized Snapshot objects conforming to Schema Version 1.0.
 - Handles snapshot serialization and deserialization with strict major version checking.
 """
+
 from __future__ import annotations
 
 import datetime
@@ -39,11 +40,11 @@ class SnapshotError(Exception):
 class SnapshotManager:
     """Orchestrates collection of cluster state and snapshot file I/O."""
 
-    def __init__(self, runner: SafeKubectlRunner):
+    def __init__(self, runner: SafeKubectlRunner, allow_insecure_tls: bool = False):
         self.runner = runner
         self.k8s_collector = K8sCollector(runner)
         self.node_collector = NodeCollector(runner)
-        self.http_prober = HttpProber()
+        self.http_prober = HttpProber(allow_insecure_tls=allow_insecure_tls)
 
     def capture(
         self,

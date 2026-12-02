@@ -6,6 +6,7 @@ Invariants:
 - Handles cordoned / unschedulable nodes without generating false regressions.
 - Derives NODE_NOT_READY and NODE_PRESSURE issues with stable keys f"{kind}:{node_name}".
 """
+
 from __future__ import annotations
 
 from typing import List, Tuple
@@ -46,7 +47,12 @@ class NodeCollector:
 
                 if c_type == "Ready" and c_status == "True":
                     is_ready = True
-                elif c_type in ("MemoryPressure", "DiskPressure", "PIDPressure", "NetworkUnavailable"):
+                elif c_type in (
+                    "MemoryPressure",
+                    "DiskPressure",
+                    "PIDPressure",
+                    "NetworkUnavailable",
+                ):
                     if c_status == "True":
                         active_pressures.append(c_type)
 

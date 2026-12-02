@@ -6,6 +6,7 @@ Invariants:
 - Only allowlist 'kubectl get ... -o json' and 'kubectl config ...'.
 - Maps all environment, timeout, and authorization failures to exit code 2 with actionable guidance.
 """
+
 from __future__ import annotations
 
 import json
@@ -186,3 +187,39 @@ class SafeKubectlRunner:
             )
 
         return result.stdout
+
+    def wait_for_rollout(
+        self,
+        resource: str,
+        namespace: Optional[str] = None,
+        timeout_seconds: int = 120,
+    ) -> None:
+        """Waits for a workload rollout via allowlisted 'kubectl rollout status'."""
+        allowed_kinds = {"deployment", "deploy", "statefulset", "sts", "daemonset", "ds"}
+        parts = resource.strip().split("/", 1)
+        if len(parts) != 2 or parts[0].lower() not in allowed_kinds or not parts[1]:
+            raise KubectlError(
+                message=f"Invalid rollout target '{resource}'.",
+                exit_code=2,
+                next_step="Use format KIND/NAME where KIND is deployment, statefulset, or daemonset.",
+            )
+
+        kubectl = self._resolve_kubectl_path()
+        cmd: List[str] = [
+            kubectl,
+            "rollout",
+            "status",
+            resource.strip(),
+            f"--timeout={timeout_seconds}s",
+        ]
+        if namespace:
+            cmd.extend(["-n", namespace])
+        if self.context:
+            cmd.extend(["--context", self.context])
+
+        old_timeout = self.timeout_seconds
+        self.timeout_seconds = timeout_seconds + 5
+        try:
+            self._run_command(cmd)
+        finally:
+            self.timeout_seconds = old_timeout

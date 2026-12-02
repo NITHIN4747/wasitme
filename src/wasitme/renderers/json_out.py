@@ -2,6 +2,7 @@
 JSON output formatter for machine readability and scripting.
 Owned by Suriya (Principal Full-Stack Engineer).
 """
+
 from __future__ import annotations
 
 import json

@@ -1,0 +1,16 @@
+wasitme
+Copyright (c) 2026 Nithin K
+
+This product includes software and assets licensed under compatible open-source terms:
+
+Runtime Dependencies:
+- typer (MIT License) - https://github.com/tiangolo/typer
+- rich (MIT License) - https://github.com/Textualize/rich
+
+Assets:
+- site/assets/logo.svg: Original work created for wasitme, licensed under the MIT License.
+
+Trademark & Non-Affiliation Notice:
+Kubernetes, AWS, Amazon EKS, GitHub, PyPI, and Product Hunt are trademarks of their
+respective owners. Use of these names in documentation or compatibility descriptions
+does not imply any affiliation with or endorsement by their owners.

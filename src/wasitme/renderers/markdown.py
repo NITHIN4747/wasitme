@@ -2,6 +2,7 @@
 Markdown renderer for CI/CD job summaries and GitHub PR comments.
 Owned by Suriya (Principal Full-Stack Engineer).
 """
+
 from __future__ import annotations
 
 from wasitme.models import DiffResult
@@ -42,7 +43,9 @@ def render_markdown(diff_result: DiffResult) -> str:
         lines.append("| Kind | Key | Severity | Details |")
         lines.append("|---|---|---|---|")
         for i in diff_result.broke_after:
-            lines.append(f"| `{i.kind.value}` | `{i.key}` | **{i.severity.value.upper()}** | {i.detail} |")
+            lines.append(
+                f"| `{i.kind.value}` | `{i.key}` | **{i.severity.value.upper()}** | {i.detail} |"
+            )
         lines.append("")
 
     # Pre-existing

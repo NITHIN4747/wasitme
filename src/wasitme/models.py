@@ -2,6 +2,7 @@
 Core data models and schemas for wasitme.
 Frozen against docs/SPEC.md (Schema Version 1.0).
 """
+
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field

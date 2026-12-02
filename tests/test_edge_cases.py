@@ -3,6 +3,7 @@ Edge case test suite for wasitme diff engine.
 Owned by Samantha Ruth Prabhu (Senior Backend Engineer) & Nithin K (TL).
 Every test here corresponds directly to a named edge case in Section 1.6 of the Master Brief.
 """
+
 from __future__ import annotations
 
 import time
@@ -174,6 +175,7 @@ def test_flapping_http_majority_agreement() -> None:
     # We can test the majority status calculation directly
     statuses = [200, 200, 500, 200, 200]
     import collections
+
     mode, _ = collections.Counter(statuses).most_common(1)[0]
     assert mode == 200, "Majority vote must pick 200 over intermittent 500"
 

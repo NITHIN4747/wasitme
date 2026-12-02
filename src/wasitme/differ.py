@@ -7,8 +7,10 @@ INVARIANTS:
 - 100% DETERMINISTIC: Same two snapshots ALWAYS produce the identical DiffResult.
 - Sub-second performance on 500+ resources.
 """
+
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Dict, List, Optional, Set, Tuple
 
 from wasitme.models import (
@@ -73,6 +75,16 @@ def is_metric_worsened(baseline_issue: Issue, current_issue: Issue) -> Tuple[boo
     return False, None
 
 
+def _parse_iso_utc(ts: str) -> Optional[datetime]:
+    """Pure ISO-8601 timestamp parser with Z handling."""
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 def diff_snapshots(
     baseline: Snapshot,
     current: Snapshot,
@@ -85,7 +97,18 @@ def diff_snapshots(
     - FIXED (Baseline issues resolved)
     """
     baseline_issues_by_key: Dict[str, Issue] = {i.key: i for i in baseline.issues}
-    current_issues_by_key: Dict[str, Issue] = {i.key: i for i in current.issues}
+    baseline_taken_dt = _parse_iso_utc(baseline.taken_at)
+
+    # Filter out WARNING_EVENT issues in current whose last_seen is not after baseline.taken_at
+    # unless they were already in baseline.issues.
+    current_issues_by_key: Dict[str, Issue] = {}
+    for issue in current.issues:
+        if issue.kind == IssueKind.WARNING_EVENT and issue.key not in baseline_issues_by_key:
+            last_seen = str(issue.metrics.get("last_seen", ""))
+            last_seen_dt = _parse_iso_utc(last_seen)
+            if baseline_taken_dt and last_seen_dt and last_seen_dt <= baseline_taken_dt:
+                continue
+        current_issues_by_key[issue.key] = issue
 
     b_keys: Set[str] = set(baseline_issues_by_key.keys())
     c_keys: Set[str] = set(current_issues_by_key.keys())

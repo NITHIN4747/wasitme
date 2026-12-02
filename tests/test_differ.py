@@ -2,6 +2,7 @@
 Unit tests for wasitme.differ attribution engine.
 Targeting >= 95% coverage on differ.py.
 """
+
 from __future__ import annotations
 
 from wasitme.differ import diff_snapshots, is_metric_worsened
@@ -215,3 +216,18 @@ def test_warning_event_count_spike() -> None:
     assert worsened is True
     assert "Warning event count spiked" in (reason or "")
 
+
+def test_stale_warning_event_before_baseline_ignored() -> None:
+    stale_event = Issue(
+        key="WARNING_EVENT:default:BackOff:Pod/old",
+        kind=IssueKind.WARNING_EVENT,
+        severity=IssueSeverity.WARNING,
+        detail="Old event",
+        metrics={"count": 1, "last_seen": "2026-11-22T07:00:00Z"},  # Before baseline 08:00:00Z
+    )
+    snap_a = create_test_snapshot([])
+    snap_b = create_test_snapshot([stale_event])
+
+    result = diff_snapshots(snap_a, snap_b)
+    assert result.verdict == "CLEAN"
+    assert len(result.broke_after) == 0

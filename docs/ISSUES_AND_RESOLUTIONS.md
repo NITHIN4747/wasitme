@@ -174,3 +174,4 @@ Initial tests in the clean Python 3.14 environment encountered missing local pac
 | **6** | Transitory pod startup errors | Capturing diff during active image pulling | Added `--wait`, `--rollout`, and explicit `UNSETTLED` warning bucket | `test_pod_pending_during_rollout_not_regression_when_unsettled` |
 | **7** | Surprise cloud costs | Unmonitored cloud resources | Local `kind` CI, $0 budget alert template, `scripts/aws_watchdog.py` | `scripts/aws_watchdog.py` clean exit |
 | **8** | Environment & type strictness | Missing dev packages & strict mypy checks | Packaged with `uv`, refined ruff rules, strict type annotations | 27/27 pytest, 0 ruff errors, 0 mypy errors |
+

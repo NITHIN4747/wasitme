@@ -7,10 +7,13 @@ Invariants:
 - Maps all exceptions to defined exit codes (0, 1, 2, 3) with actionable advice.
 - No business logic in cli.py beyond argument wiring.
 """
+
 from __future__ import annotations
 
 import time
-from typing import List, Optional
+import tomllib
+from pathlib import Path
+from typing import Dict, List, Optional
 
 import typer
 
@@ -49,19 +52,50 @@ def snapshot_cmd(
     selector: Optional[str] = typer.Option(
         None, "-l", "--selector", help="Label selector (e.g. app=frontend)."
     ),
-    context: Optional[str] = typer.Option(
-        None, "--context", help="Target kubectl context."
-    ),
+    context: Optional[str] = typer.Option(None, "--context", help="Target kubectl context."),
     url: Optional[List[str]] = typer.Option(
         None, "--url", help="HTTP health check probe formatted as NAME=URL (repeatable)."
+    ),
+    config: Optional[str] = typer.Option(None, "--config", help="Path to TOML config file."),
+    insecure: bool = typer.Option(
+        False, "--insecure", help="Allow insecure TLS certificates for HTTP probes."
     ),
     output: str = typer.Option(
         ".wasitme-snapshot.json", "-o", "--output", help="Output file path."
     ),
 ) -> None:
     """Take a pre-deployment snapshot of a Kubernetes namespace and HTTP probes."""
-    # Parse URLs
-    http_dict = {}
+    http_dict: Dict[str, str] = {}
+
+    if config:
+        cfg_path = Path(config)
+        if not cfg_path.exists():
+            console.print(
+                f"[bold red]Error: Config file not found: '{config}'.[/bold red]\n"
+                "Next Step: Check the --config file path and try again."
+            )
+            raise typer.Exit(code=2)
+        try:
+            cfg_data = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
+            section = cfg_data.get("wasitme", cfg_data)
+            if namespace is None and "namespace" in section:
+                namespace = str(section["namespace"])
+            if selector is None and "selector" in section:
+                selector = str(section["selector"])
+            if context is None and "context" in section:
+                context = str(section["context"])
+            cfg_urls = section.get("urls", {})
+            if isinstance(cfg_urls, dict):
+                for k, v in cfg_urls.items():
+                    http_dict[str(k)] = str(v)
+        except Exception as e:
+            console.print(
+                f"[bold red]Error: Invalid TOML in config file '{config}': {e}[/bold red]\n"
+                "Next Step: Fix TOML syntax in your config file."
+            )
+            raise typer.Exit(code=2)
+
+    # Parse URLs (CLI overrides config)
     if url:
         for u in url:
             if "=" not in u:
@@ -75,7 +109,7 @@ def snapshot_cmd(
 
     try:
         runner = SafeKubectlRunner(context=context)
-        manager = SnapshotManager(runner)
+        manager = SnapshotManager(runner, allow_insecure_tls=insecure)
 
         target_namespaces = None
         if not all_namespaces:
@@ -118,7 +152,12 @@ def diff_cmd(
         "terminal", "--format", help="Output format: 'terminal', 'md', or 'json'."
     ),
     fail_on: str = typer.Option(
-        "regression", "--fail-on", help="Exit code policy: 'regression' (exit 1) or 'never' (exit 0)."
+        "regression",
+        "--fail-on",
+        help="Exit code policy: 'regression' (exit 1) or 'never' (exit 0).",
+    ),
+    insecure: bool = typer.Option(
+        False, "--insecure", help="Allow insecure TLS certificates for HTTP probes."
     ),
     verbose: bool = typer.Option(
         False, "--verbose", "-v", help="Show verbose issue metrics and all pre-existing issues."
@@ -153,20 +192,35 @@ def diff_cmd(
         raise typer.Exit(code=e.exit_code)
 
     runner = SafeKubectlRunner(context=base_snap.cluster.context)
-    manager = SnapshotManager(runner)
+    manager = SnapshotManager(runner, allow_insecure_tls=insecure)
 
     # 3. Handle --wait and --rollout
     unsettled: List[str] = []
     if rollout:
         console.print(f"Waiting for rollout: {rollout}...")
-        # Note: Rollout check shells out safely or settles
-        time.sleep(2.0)
+        try:
+            ns = base_snap.cluster.namespaces[0] if base_snap.cluster.namespaces else None
+            runner.wait_for_rollout(rollout, namespace=ns)
+            time.sleep(10.0)
+        except KubectlError as e:
+            console.print(f"[bold red]Error waiting for rollout:[/bold red] {e.message}")
+            if e.next_step:
+                console.print(f"[bold yellow]Next Step:[/bold yellow] {e.next_step}")
+            raise typer.Exit(code=e.exit_code)
     elif wait_seconds > 0:
         console.print(f"Waiting {wait_seconds}s for deployment to settle...")
         time.sleep(float(wait_seconds))
 
     # 4. Capture current live state
     try:
+        # Warn if active context differs from baseline
+        live_ctx = runner.get_cluster_context().get("context", "")
+        if base_snap.cluster.context and live_ctx and base_snap.cluster.context != live_ctx:
+            console.print(
+                f"[bold yellow]Warning:[/bold yellow] Baseline was taken in context "
+                f"'{base_snap.cluster.context}', current context is '{live_ctx}'."
+            )
+
         # Re-construct URLs from baseline checks
         http_targets = {h.name: h.url for h in base_snap.http_checks if h.url}
         curr_snap = manager.capture(
@@ -179,6 +233,17 @@ def diff_cmd(
         if e.next_step:
             console.print(f"[bold yellow]Next Step:[/bold yellow] {e.next_step}")
         raise typer.Exit(code=e.exit_code)
+
+    # Detect mid-rollout workloads if neither --wait nor --rollout was given
+    if not wait and not rollout:
+        for wl in curr_snap.workloads:
+            if wl.desired > 0 and wl.available < wl.desired:
+                unsettled.append(f"{wl.kind}/{wl.name}")
+        if unsettled:
+            console.print(
+                "[bold yellow]Warning:[/bold yellow] Workloads are mid-rollout without "
+                "--wait or --rollout; results may reflect transitory state."
+            )
 
     # 5. Execute Pure Attribution Diff
     diff_result = diff_snapshots(base_snap, curr_snap, unsettled_workloads=unsettled)
@@ -208,9 +273,7 @@ def demo_cmd(
     format: str = typer.Option(
         "terminal", "--format", help="Output format: 'terminal', 'md', or 'json'."
     ),
-    verbose: bool = typer.Option(
-        False, "--verbose", "-v", help="Show verbose metrics."
-    ),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show verbose metrics."),
 ) -> None:
     """Run an offline demo using bundled fixtures (no cluster required)."""
     valid_scenarios = {"crashloop", "clean", "preexisting"}

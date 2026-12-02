@@ -7,6 +7,7 @@ Invariants:
 - Keys pod and workload issues on (kind, namespace, owner_kind, owner_name), NEVER on pod name.
 - Derives all standard issue kinds cleanly without crashing on missing JSON fields.
 """
+
 from __future__ import annotations
 
 import datetime
@@ -110,7 +111,9 @@ class K8sCollector:
 
         return o_kind, o_name
 
-    def _parse_workloads(self, raw_data: Dict[str, Any]) -> Tuple[List[WorkloadSnapshot], List[Issue]]:
+    def _parse_workloads(
+        self, raw_data: Dict[str, Any]
+    ) -> Tuple[List[WorkloadSnapshot], List[Issue]]:
         snapshots: List[WorkloadSnapshot] = []
         issues: List[Issue] = []
 
@@ -237,7 +240,10 @@ class K8sCollector:
             base_key = f"{ns}:{owner_kind}:{owner_name}"
 
             # Derive Issues
-            if waiting_reason in ("CrashLoopBackOff", "Error") or terminated_reason in ("CrashLoopBackOff", "Error"):
+            if waiting_reason in ("CrashLoopBackOff", "Error") or terminated_reason in (
+                "CrashLoopBackOff",
+                "Error",
+            ):
                 issues.append(
                     Issue(
                         key=f"POD_CRASHLOOP:{base_key}",

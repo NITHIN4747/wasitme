@@ -1,4 +1,5 @@
 """Offline scenario runner for wasitme demo command."""
+
 from __future__ import annotations
 
 import json

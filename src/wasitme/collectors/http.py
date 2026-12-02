@@ -8,6 +8,7 @@ Invariants:
 - Sanitizes URLs (redacts credentials and query strings).
 - Maps failure conditions strictly to HTTP_DOWN or HTTP_DEGRADED issues.
 """
+
 from __future__ import annotations
 
 import collections
@@ -19,6 +20,17 @@ import urllib.request
 from typing import List, Optional, Tuple
 
 from wasitme.models import HttpCheckSnapshot, Issue, IssueKind, IssueSeverity
+
+
+class _SameHostRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Blocks silent redirects to a different host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        orig_host = urllib.parse.urlparse(req.full_url).hostname
+        new_host = urllib.parse.urlparse(newurl).hostname
+        if new_host and orig_host and new_host.lower() != orig_host.lower():
+            raise urllib.error.URLError(f"CROSS_HOST_REDIRECT: {orig_host} -> {new_host}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class HttpProber:
@@ -44,9 +56,7 @@ class HttpProber:
             netloc = f"{netloc}:{parsed.port}"
 
         # Rebuild without query or fragment
-        sanitized = urllib.parse.urlunparse(
-            (parsed.scheme, netloc, parsed.path or "/", "", "", "")
-        )
+        sanitized = urllib.parse.urlunparse((parsed.scheme, netloc, parsed.path or "/", "", "", ""))
         return sanitized
 
     def probe(self, name: str, url: str) -> Tuple[HttpCheckSnapshot, Optional[Issue]]:
@@ -61,6 +71,10 @@ class HttpProber:
             ssl_ctx.check_hostname = False
             ssl_ctx.verify_mode = ssl.CERT_NONE
 
+        opener = urllib.request.build_opener(
+            _SameHostRedirectHandler(),
+            urllib.request.HTTPSHandler(context=ssl_ctx),
+        )
         req = urllib.request.Request(
             url,
             headers={"User-Agent": "wasitme-prober/1.0", "Accept": "*/*"},
@@ -69,9 +83,7 @@ class HttpProber:
         for _ in range(self.samples):
             start = time.perf_counter()
             try:
-                with urllib.request.urlopen(
-                    req, timeout=self.timeout_seconds, context=ssl_ctx
-                ) as resp:
+                with opener.open(req, timeout=self.timeout_seconds) as resp:
                     latency = (time.perf_counter() - start) * 1000.0
                     latencies_ms.append(latency)
                     statuses.append(resp.status)
@@ -81,7 +93,10 @@ class HttpProber:
                 statuses.append(e.code)
             except urllib.error.URLError as e:
                 reason_str = str(e.reason).lower()
-                if "name or service not known" in reason_str or "nodename nor servname" in reason_str:
+                if (
+                    "name or service not known" in reason_str
+                    or "nodename nor servname" in reason_str
+                ):
                     errors.append("DNS_FAILURE")
                 elif "connection refused" in reason_str:
                     errors.append("CONNECTION_REFUSED")
@@ -91,6 +106,9 @@ class HttpProber:
                     errors.append("TLS_ERROR")
                 else:
                     errors.append("NETWORK_ERROR")
+                statuses.append(0)
+            except TimeoutError:
+                errors.append("TIMEOUT")
                 statuses.append(0)
             except Exception as e:
                 errors.append(f"UNEXPECTED_ERROR: {e}")

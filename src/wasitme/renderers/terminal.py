@@ -8,6 +8,7 @@ Invariants:
 - Full NO_COLOR and non-TTY support.
 - Responsive to 80-column and 120-column viewports.
 """
+
 from __future__ import annotations
 
 import os
@@ -33,6 +34,7 @@ def get_console() -> Console:
 def shutil_terminal_width() -> int:
     try:
         import shutil
+
         return shutil.get_terminal_size((80, 24)).columns
     except Exception:
         return 80
@@ -88,7 +90,9 @@ def render_terminal(diff_result: DiffResult, verbose: bool = False) -> None:
         )
         for issue in diff_result.broke_after:
             severity_tag = "[ERROR]" if issue.severity == "error" else "[WARN]"
-            console.print(f"  • [bold]{issue.kind.value}[/bold] {severity_tag} [dim]({issue.key})[/dim]")
+            console.print(
+                f"  • [bold]{issue.kind.value}[/bold] {severity_tag} [dim]({issue.key})[/dim]"
+            )
             console.print(f"    {issue.detail}")
             if verbose and issue.metrics:
                 console.print(f"    [dim]Metrics: {issue.metrics}[/dim]")
@@ -134,4 +138,6 @@ def render_terminal(diff_result: DiffResult, verbose: bool = False) -> None:
             "[dim]Note: Issues were detected, but all were pre-existing prior to your change. No new regressions.[/dim]\n"
         )
     else:
-        console.print("[bold green]Deploy verification successful. No regressions detected.[/bold green]\n")
+        console.print(
+            "[bold green]Deploy verification successful. No regressions detected.[/bold green]\n"
+        )
